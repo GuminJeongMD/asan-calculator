@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asan PJK Risk Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, calm, a tool used in clinic right after the 2-week radiograph
+   IDEA: a radiology request slip on the left, the read-out on the right
+   PICTURE: the live risk figure, large, on a warm-yellow slab, with a risk bar and threshold flags
+   COLOUR and TYPE: white ground, ink #101418, slate, one yellow slab, alarm red for flags; Manrope + Noto Sans KR
+   LAYOUT: two columns (inputs | result), stacking to inputs-after-result under 760px */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--slate:light-dark(#5b6672,#9aa6b2);
+--line:light-dark(#e2e6ea,#2a3138);--field:light-dark(#f6f7f9,#182027);--slab:light-dark(#ffd84a,#3a3110);
+--slabink:light-dark(#101418,#ffe58a);--red:light-dark(#c62828,#ff6b5e);--redbg:light-dark(#fdecea,#3a1714);
+--ok:light-dark(#2e6b3f,#7fd39a);--okbg:light-dark(#eaf4ec,#14281b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1140px;margin:0 auto;padding:clamp(24px,4vw,56px) max(5vw,16px)}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+.sub{color:var(--slate);margin:0 0 28px;max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(20px,3vw,40px);align-items:start}
+.card{border:1px solid var(--line);border-radius:14px;padding:22px}
+h2{font-size:17px;margin:0 0 14px;font-weight:700}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+label{font-weight:600;font-size:15px}
+label small{display:block;font-weight:400;color:var(--slate);font-size:13px}
+.inp{display:flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.inp:focus-within{outline:2px solid #2f6fd6;outline-offset:1px}
+.inp input{all:unset;width:100%;height:44px;font:600 16px Manrope,sans-serif;text-align:right}
+.inp span{color:var(--slate);margin-left:6px;white-space:nowrap}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{all:unset;text-align:center;height:38px;border-radius:8px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible{outline:2px solid #2f6fd6}
+.opt{color:var(--slate);font-size:13px;margin:14px 0 0}
+.result{position:sticky;top:20px}
+.slab{background:var(--slab);color:var(--slabink);border-radius:14px;padding:24px 24px 20px}
+.slab .lbl{font-weight:700;font-size:15px}
+.big{font-size:clamp(64px,10vw,104px);line-height:1;font-weight:800;letter-spacing:-.02em;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.big.na{font-size:clamp(28px,4vw,36px);padding:28px 0}
+.bar{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,#4caf7a,#f2c14e 45%,#e4572e);margin:16px 0 6px}
+.bar i{position:absolute;top:-5px;width:4px;height:22px;background:var(--slabink);border-radius:2px;transform:translateX(-2px);transition:left .35s}
+.scale{display:flex;justify-content:space-between;font-size:13px;opacity:.8}
+.flags{display:grid;gap:10px;margin-top:16px}
+.flag{border-radius:12px;padding:14px 16px;border:1px solid transparent}
+.flag b{display:block;font-size:16px}
+.flag p{margin:4px 0 0;font-size:14px}
+.flag.hi{background:var(--redbg);color:var(--red);border-color:color-mix(in srgb,var(--red) 30%,transparent)}
+.flag.lo{background:var(--okbg);color:var(--ok)}
+.flag.muted{background:var(--field);color:var(--slate)}
+.derived{margin-top:16px;font-size:14px;color:var(--slate)}
+.derived table{width:100%;border-collapse:collapse}
+.derived td{padding:5px 0;border-top:1px solid var(--line)}
+.derived td:last-child{text-align:right;color:var(--ink);font-weight:600;white-space:nowrap}
+.note{font-size:13px;color:var(--slate);margin-top:22px;max-width:80ch}
+.demo{display:inline-block;font-size:13px;font-weight:700;color:var(--red);margin-bottom:10px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.result{position:static;order:-1}.row{grid-template-columns:minmax(0,1fr) 132px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Asan PJK risk calculator</h1>
+  <p class="sub">Predicts the risk of proximal junctional kyphosis (PJK) after adult spinal deformity surgery using radiographs taken 2 weeks postoperatively. Results update as you type.</p>
+
+  <div class="grid">
+    <form class="card" id="f" autocomplete="off">
+      <h2>Patient and radiographic data</h2>
+      <div class="row"><label>Multiple rods<small>Three or more rods</small></label>
+        <div class="seg" role="group" aria-label="Multiple rods"><button type="button" id="rodN" aria-pressed="true">No</button><button type="button" id="rodY" aria-pressed="false">Yes</button></div></div>
+      <div class="row"><label for="age">Age</label><div class="inp"><input id="age" inputmode="decimal" value="70"><span>yr</span></div></div>
+      <div class="row"><label for="pi">Preoperative PI</label><div class="inp"><input id="pi" inputmode="decimal" value="52"><span>°</span></div></div>
+      <div class="row"><label for="ss">Preoperative SS</label><div class="inp"><input id="ss" inputmode="decimal" value="15"><span>°</span></div></div>
+      <div class="row"><label for="ll">2-week LL<small>L1–S1 lordosis</small></label><div class="inp"><input id="ll" inputmode="decimal" value="50"><span>°</span></div></div>
+      <div class="row"><label for="pja2">2-week PJA</label><div class="inp"><input id="pja2" inputmode="decimal" value="14"><span>°</span></div></div>
+      <div class="row"><label for="pja0">Preoperative PJA<small>Optional: used to calculate the increase</small></label><div class="inp"><input id="pja0" inputmode="decimal" value="2"><span>°</span></div></div>
+      <p class="opt">Enter the PJA as a positive value for kyphosis.</p>
+    </form>
+
+    <section class="result" aria-live="polite">
+      <div class="slab">
+        <div class="lbl">Predicted risk of PJK</div>
+        <div class="big" id="risk">–</div>
+        <div class="bar"><i id="mark" style="left:0%"></i></div>
+        <div class="scale"><span>0%</span><span>50%</span><span>100%</span></div>
+      </div>
+      <div class="flags" id="flags"></div>
+      <div class="derived"><table><tbody id="der"></tbody></table></div>
+    </section>
+  </div>
+
+  <p class="note">Model: logistic regression with multiple rods, preoperative SS, 2-week PJA, and 2-week age-adjusted alignment (cross-validated AUROC 0.865). Age-adjusted ideal PI–LL = (age − 55)/2 + 3; alignment = ideal PI–LL − (PI − 2-week LL): &gt;10° overcorrection, ±10° ideal, &lt;−10° undercorrection. Thresholds (2-week PJA ≥10.0°, increase ≥6.8°) were derived from a single-center cohort (n = 206) and have not been externally validated. This tool supports, and does not replace, clinical judgment.</p>
+</div>
+
+<script>
+{
+  // Demo coefficients (refit on study data) — replace with final SPSS B values
+  const B = {c: -3.115, rods: 1.0345, ss: -0.0609, over: 0.0363, under: -2.9723, pja: 0.2951};
+  const CUT = {pja: 10.0, delta: 6.8};
+  const $ = id => document.getElementById(id);
+  let rods = 0;
+  const num = id => { const v = parseFloat($(id).value.replace(',', '.')); return Number.isFinite(v) ? v : null; };
+  const fmt = v => (Math.round(v * 10) / 10).toFixed(1);
+
+  function setRods(v) { rods = v; $('rodY').setAttribute('aria-pressed', v ? 'true' : 'false'); $('rodN').setAttribute('aria-pressed', v ? 'false' : 'true'); calc(); }
+  $('rodY').addEventListener('click', () => setRods(1));
+  $('rodN').addEventListener('click', () => setRods(0));
+  ['age', 'pi', 'ss', 'll', 'pja2', 'pja0'].forEach(id => $(id).addEventListener('input', calc));
+  $('f').addEventListener('submit', e => e.preventDefault());
+
+  function calc() {
+    const age = num('age'), pi = num('pi'), ss = num('ss'), ll = num('ll'), pja2 = num('pja2'), pja0 = num('pja0');
+    const flags = [], der = [];
+    let cat = null;
+    if (age !== null && pi !== null && ll !== null) {
+      const ideal = (age - 55) / 2 + 3, pill = pi - ll, diff = ideal - pill;
+      cat = diff > 10 ? 'over' : diff < -10 ? 'under' : 'ideal';
+      const name = {over: 'Overcorrection', ideal: 'Ideal correction', under: 'Undercorrection'}[cat];
+      der.push(['Age-adjusted ideal PI–LL', fmt(ideal) + '°'], ['2-week PI–LL', fmt(pill) + '°'], ['Age-adjusted alignment', name + ' (' + (diff > 0 ? '+' : '') + fmt(diff) + '°)']);
+    }
+    const ready = cat !== null && ss !== null && pja2 !== null;
+    if (ready) {
+      const z = B.c + B.rods * rods + B.ss * ss + B.pja * pja2 + (cat === 'over' ? B.over : 0) + (cat === 'under' ? B.under : 0);
+      const p = 1 / (1 + Math.exp(-z));
+      $('risk').textContent = Math.round(p * 100) + '%';
+      $('risk').classList.remove('na');
+      $('mark').style.left = (p * 100) + '%';
+    } else {
+      $('risk').textContent = 'Enter all values';
+      $('risk').classList.add('na');
+      $('mark').style.left = '0%';
+    }
+    if (pja2 !== null) {
+      flags.push(pja2 >= CUT.pja
+        ? ['hi', `2-week PJA ${fmt(pja2)}° — meets the high-risk cut-off (≥${fmt(CUT.pja)}°).`, 'PJK developed in 64.6% of patients at or above this cut-off (12.6% below).']
+        : ['lo', `2-week PJA ${fmt(pja2)}° — below the high-risk cut-off (≥${fmt(CUT.pja)}°).`, '']);
+    }
+    if (pja2 !== null && pja0 !== null) {
+      const d = pja2 - pja0;
+      der.push(['Increase in PJA from preop', fmt(d) + '°']);
+      flags.push(d >= CUT.delta
+        ? ['hi', `Increase in PJA from preop ${fmt(d)}° — meets the high-risk cut-off (≥${fmt(CUT.delta)}°).`, 'PJK developed in 55.2% of patients at or above this cut-off (12.7% below).']
+        : ['lo', `Increase in PJA from preop ${fmt(d)}° — below the high-risk cut-off (≥${fmt(CUT.delta)}°).`, '']);
+    } else {
+      flags.push(['muted', 'Enter the preoperative PJA to also check the increase cut-off.', '']);
+    }
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    $('flags').innerHTML = flags.map(([k, t, s]) => `<div class="flag ${k}"><b>${esc(t)}</b>${s ? `<p>${esc(s)}</p>` : ''}</div>`).join('');
+    $('der').innerHTML = der.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('');
+  }
+  calc();
+}
+</script>
+</body>
+</html>
